@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RevitVerify</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #f0f2f5;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 20px;
+            padding: 48px 36px;
+            max-width: 420px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+        }
+
+        .logo {
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: #9ca3af;
+            margin-bottom: 32px;
+        }
+
+        .status-icon {
+            font-size: 88px;
+            line-height: 1;
+            margin-bottom: 20px;
+        }
+
+        .result-title {
+            font-size: 26px;
+            font-weight: 700;
+            margin-bottom: 20px;
+        }
+
+        .up-to-date { color: #16a34a; }
+        .outdated   { color: #dc2626; }
+        .warning    { color: #d97706; }
+
+        .info-box {
+            background: #f9fafb;
+            border-radius: 12px;
+            padding: 16px 20px;
+            text-align: left;
+            font-size: 15px;
+            color: #374151;
+            line-height: 2;
+        }
+
+        .info-box span {
+            font-weight: 600;
+            color: #111827;
+        }
+
+        .loading {
+            font-size: 17px;
+            color: #6b7280;
+        }
+
+        .error {
+            font-size: 16px;
+            color: #dc2626;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="logo">RevitVerify</div>
+        <div id="content">
+            <p class="loading">Checking drawing revision...</p>
+        </div>
+    </div>
+
+    <script>
+        const SHEET_ID = '19Sft5eldSVqSbg3fEVgAxKJwFSglwOyzPT7Hn3m42LY';
+
+        const params = new URLSearchParams(window.location.search);
+        const sheetNumber = params.get('sheet');
+        const scannedRevision = params.get('rev');
+
+        async function checkRevision() {
+            const content = document.getElementById('content');
+
+            if (!sheetNumber || !scannedRevision) {
+                content.innerHTML = '<p class="error">Invalid QR code.<br>Missing sheet or revision parameter.</p>';
+                return;
+            }
+
+            try {
+                const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json`;
+                const response = await fetch(url);
+                const text = await response.text();
+
+                // Strip the Google wrapper to get clean JSON
+                const json = JSON.parse(text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);/)[1]);
+                const rows = json.table.rows;
+
+                // Find the row matching this sheet number
+                let found = null;
+                for (const row of rows) {
+                    if (row.c[0] && String(row.c[0].v).trim() === sheetNumber.trim()) {
+                        found = {
+                            currentRevision: String(row.c[1].v).trim()
+                        };
+                        break;
+                    }
+                }
+
+                if (!found) {
+                    content.innerHTML = `
+                        <div class="status-icon">⚠️</div>
+                        <div class="result-title warning">Sheet Not Found</div>
+                        <div class="info-box">
+                            Sheet <span>${sheetNumber}</span> was not found in the database.
+                        </div>`;
+                    return;
+                }
+
+                const isUpToDate = scannedRevision.trim() === found.currentRevision;
+
+                if (isUpToDate) {
+                    content.innerHTML = `
+                        <div class="status-icon">✅</div>
+                        <div class="result-title up-to-date">Up to Date</div>
+                        <div class="info-box">
+                            Sheet:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span>${sheetNumber}</span><br>
+                            Revision:&nbsp;<span>${scannedRevision}</span> — current revision
+                        </div>`;
+                } else {
+                    content.innerHTML = `
+                        <div class="status-icon">❌</div>
+                        <div class="result-title outdated">Outdated Drawing</div>
+                        <div class="info-box">
+                            Sheet:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span>${sheetNumber}</span><br>
+                            Your revision:&nbsp;&nbsp;<span>${scannedRevision}</span><br>
+                            Current revision: <span>${found.currentRevision}</span>
+                        </div>`;
+                }
+
+            } catch (e) {
+                content.innerHTML = `<p class="error">Could not connect to the database.<br>Please try again.</p>`;
+            }
+        }
+
+        checkRevision();
+    </script>
+</body>
+</html>
